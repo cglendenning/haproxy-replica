@@ -34,7 +34,7 @@ Install **either**:
 
 #### Download & Start
 ```bash
-git clone <YOUR_REPO_URL> haproxy-replica
+git clone https://github.com/cglendenning/haproxy-replica.git haproxy-replica
 cd haproxy-replica
 ./start-lab.sh
 ```
@@ -57,7 +57,7 @@ cd haproxy-replica
 
 ```bash
 cd ~
-git clone <YOUR_REPO_URL> haproxy-replica
+git clone https://github.com/cglendenning/haproxy-replica.git haproxy-replica
 cd haproxy-replica
 chmod +x start-lab.sh
 ./start-lab.sh

@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir pymysql==1.1.1 rich==13.9.4
+RUN pip install --no-cache-dir pymysql==1.1.1 cryptography==44.0.1 rich==13.9.4
 
 COPY validate.py /app/validate.py
 COPY tui.py /app/tui.py

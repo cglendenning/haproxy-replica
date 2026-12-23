@@ -1,12 +1,12 @@
 # PXC + HAProxy Read-After-Write Interactive Lab
 
-A self-contained Docker lab for **macOS** and **Windows (WSL2)** that stands up a **3-node Percona XtraDB Cluster 8.0** behind **HAProxy** (mirroring the Percona Kubernetes Operator's `haproxy` writer and `haproxy-replicas` reader endpoints), provisions test tables and stored procedures across all 3 nodes, and launches a **real-time interactive Terminal UI (TUI)** to test and demonstrate Galera `wsrep_sync_wait` read-after-write consistency live.
+A self-contained Docker lab for **macOS** and **Windows (WSL2)** that stands up a **3-node Percona XtraDB Cluster 8.4.6** behind **HAProxy** (mirroring the Percona Kubernetes Operator's `haproxy` writer and `haproxy-replicas` reader endpoints), provisions test tables and stored procedures across all 3 nodes, and launches a **real-time interactive Terminal UI (TUI)** to test and demonstrate Galera `wsrep_sync_wait` read-after-write consistency live.
 
 ---
 
 ## Architecture
 
-- **3 PXC 8.0 nodes** (native multi-arch `arm64` + `amd64`): `pxc-node1` (writer), `pxc-node2` (replica 1), `pxc-node3` (replica 2)
+- **3 PXC 8.4.6 nodes** (native multi-arch `arm64` + `amd64`): `pxc-node1` (writer), `pxc-node2` (replica 1), `pxc-node3` (replica 2)
 - **HAProxy** (`haproxy:3.0-alpine`):
   - `haproxy:3306` (host `localhost:13306`) → routes writes to `pxc-node1` (`pxc-node2`/`pxc-node3` as backups)
   - `haproxy-replicas:3307` (host `localhost:13307`) → round-robins reads across `pxc-node2` and `pxc-node3` (`pxc-node1` as backup)
@@ -80,7 +80,7 @@ Once the TUI opens:
 1. **Baseline (light load):** Starts on **`[0]` `wsrep_sync_wait = 0`** with `0` background writers — reads through `haproxy-replicas` succeed near 100% in `<1 ms`.
 2. **Expose real Galera apply lag:** Press **`L`** repeatedly to ramp background load to **`12 writers`** (with reader connection on **`POOLED`**, mimicking HikariCP). Watch replica **`recv_q`** climb in the top-left Galera panel and **`0 ROWS MISS`** appear in real time in the stream (with `+50ms OK` proving the row existed right after the applier caught up).
 3. **Fix it live with causal reads:** Press **`R`** to reset counters, then press **`1`** (session `wsrep_sync_wait = 1`, like HikariCP `connectionInitSql`) or **`2`** (`sp_read_record_sync` inside the stored procedure). Watch hits immediately return to **100% (`0 MISS`)**, while read latency reflects the exact milliseconds spent waiting for the receive queue to drain.
-4. **Tune replica appliers live:** Press **`T`** to raise `wsrep_slave_threads` (`2 → 4 → 8`) on `pxc-node2` and `pxc-node3` and watch `recv_q` and causal read latency drop.
+4. **Tune replica appliers live:** Press **`T`** to raise `wsrep_applier_threads` (`2 → 4 → 8`) on `pxc-node2` and `pxc-node3` and watch `recv_q` and causal read latency drop.
 
 ---
 
@@ -94,7 +94,7 @@ Once the TUI opens:
 | **`3`** | `wsrep_sync_wait = 7` (All DML) | Bitmask `1+2+4`: enforces causality barrier on `SELECT`, `UPDATE/DELETE`, and `INSERT/REPLACE`. |
 | **`L`** | Background Write Load (`0/4/8/12`) | Spawns concurrent writers against `haproxy:3306` to populate replica `wsrep_local_recv_queue` and expose apply lag. |
 | **`C`** | Reader Conn (`POOLED` / `FRESH`) | `POOLED` reuses a warm TCP connection like HikariCP (sub-ms read after write); `FRESH` opens a new TCP connection per read (round-robins replicas). |
-| **`T`** | Applier Threads (`1/2/4/8`) | Runs `SET GLOBAL wsrep_slave_threads = N` live on `pxc-node2` & `pxc-node3` to drain `recv_queue` faster. |
+| **`T`** | Applier Threads (`1/2/4/8`) | Runs `SET GLOBAL wsrep_applier_threads = N` live on `pxc-node2` & `pxc-node3` to drain `recv_queue` faster. |
 | **`S`** | Stream Speed (`Slow` / `Medium` / `Fast`) | Cycles pacing (`500ms` / `150ms` / `0ms`). |
 | **`P`** | Pause / Resume | Freezes the stream for inspection or discussion. |
 | **`R`** | Reset Counters | Resets HIT/MISS and latency stats for clean A/B comparisons. |
@@ -113,6 +113,6 @@ Once the TUI opens:
 ```
 
 ## Troubleshooting
-- **First startup takes ~60–90 seconds** while Docker pulls `percona/percona-xtradb-cluster:8.0` and `pxc-node2`/`pxc-node3` complete their initial SST join. Subsequent runs of `./start-lab.sh` launch the TUI in seconds.
+- **First startup takes ~60–90 seconds** while Docker pulls `percona/percona-xtradb-cluster:8.4.6` and `pxc-node2`/`pxc-node3` complete their initial SST join. Subsequent runs of `./start-lab.sh` launch the TUI in seconds.
 - **Port conflicts:** Host ports `13306` (writer), `13307` (replicas), and `8404` (HAProxy stats) are exposed on `localhost`. Adjust them in `docker-compose.yml` if needed.
 - **Line endings on Windows:** Always run `./start-lab.sh` from inside WSL2 (not PowerShell/CMD). If files were copied from Windows with CRLF endings, run `sed -i 's/\r$//' start-lab.sh`.

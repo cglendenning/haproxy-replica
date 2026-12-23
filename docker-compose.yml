@@ -1,6 +1,6 @@
 services:
   pxc-node1:
-    image: percona/percona-xtradb-cluster:8.0
+    image: percona/percona-xtradb-cluster:8.4.6
     container_name: pxc-node1
     hostname: pxc-node1
     environment:
@@ -21,7 +21,7 @@ services:
       start_period: 25s
 
   pxc-node2:
-    image: percona/percona-xtradb-cluster:8.0
+    image: percona/percona-xtradb-cluster:8.4.6
     container_name: pxc-node2
     hostname: pxc-node2
     depends_on:
@@ -44,7 +44,7 @@ services:
       start_period: 30s
 
   pxc-node3:
-    image: percona/percona-xtradb-cluster:8.0
+    image: percona/percona-xtradb-cluster:8.4.6
     container_name: pxc-node3
     hostname: pxc-node3
     depends_on:

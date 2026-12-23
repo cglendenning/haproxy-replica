@@ -199,9 +199,10 @@ class NoiseController:
 
 
 def set_replica_applier_threads(count: int, state: LabState):
-    """Dynamically tunes wsrep_slave_threads on replica nodes."""
+    """Dynamically tunes wsrep_applier_threads (PXC 8.4) or wsrep_slave_threads (PXC 8.0) on replicas."""
     updated = []
     errors = []
+    var_used = "wsrep_applier_threads"
     for node in PXC_NODES:
         if node.strip() == "pxc-node1":
             continue
@@ -209,7 +210,12 @@ def set_replica_applier_threads(count: int, state: LabState):
             conn = connect_db(node.strip(), 3306, database=None)
             try:
                 with conn.cursor() as cur:
-                    cur.execute(f"SET GLOBAL wsrep_slave_threads = {int(count)}")
+                    try:
+                        cur.execute(f"SET GLOBAL wsrep_applier_threads = {int(count)}")
+                        var_used = "wsrep_applier_threads"
+                    except pymysql.MySQLError:
+                        cur.execute(f"SET GLOBAL wsrep_slave_threads = {int(count)}")
+                        var_used = "wsrep_slave_threads"
                 updated.append(node.strip())
             finally:
                 conn.close()
@@ -217,9 +223,9 @@ def set_replica_applier_threads(count: int, state: LabState):
             errors.append(f"{node}:{exc}")
     with state.lock:
         if errors:
-            state.status_banner = f"wsrep_slave_threads={count} partial error: {'; '.join(errors)}"
+            state.status_banner = f"{var_used}={count} partial error: {'; '.join(errors)}"
         else:
-            state.status_banner = f"Updated wsrep_slave_threads={count} live on {', '.join(updated)}"
+            state.status_banner = f"Updated {var_used}={count} live on {', '.join(updated)}"
 
 
 def telemetry_loop(state: LabState):
@@ -242,10 +248,12 @@ def telemetry_loop(state: LabState):
                 try:
                     with conn.cursor() as cur:
                         cur.execute(
-                            "SELECT @@hostname AS host, @@wsrep_sync_wait AS g_sync, "
-                            "@@wsrep_slave_threads AS appliers"
+                            "SHOW GLOBAL VARIABLES WHERE Variable_name IN ("
+                            "'hostname','version','wsrep_sync_wait','wsrep_applier_threads','wsrep_slave_threads'"
+                            ")"
                         )
-                        vars_row = cur.fetchone()
+                        gv = {r["Variable_name"]: r["Value"] for r in cur.fetchall()}
+                        appliers = int(gv.get("wsrep_applier_threads", gv.get("wsrep_slave_threads", 0)))
                         cur.execute(
                             "SHOW GLOBAL STATUS WHERE Variable_name IN ("
                             "'wsrep_local_state_comment','wsrep_local_recv_queue',"
@@ -257,14 +265,15 @@ def telemetry_loop(state: LabState):
                         snapshot[node] = {
                             "ok": True,
                             "role": "WRITER" if node == "pxc-node1" else "REPLICA",
+                            "version": gv.get("version", "").split("-")[0],
                             "state": st.get("wsrep_local_state_comment", "?"),
                             "recv_q": int(st.get("wsrep_local_recv_queue", 0)),
                             "recv_q_avg": float(st.get("wsrep_local_recv_queue_avg", 0.0)),
                             "recv_q_max": int(st.get("wsrep_local_recv_queue_max", 0)),
                             "fc_paused": float(st.get("wsrep_flow_control_paused", 0.0)),
                             "received": int(st.get("wsrep_received", 0)),
-                            "appliers": int(vars_row["appliers"]),
-                            "g_sync": int(vars_row["g_sync"]),
+                            "appliers": appliers,
+                            "g_sync": int(gv.get("wsrep_sync_wait", 0)),
                         }
                 finally:
                     conn.close()
@@ -456,8 +465,9 @@ def build_ui(state: LabState) -> Layout:
     r_p95 = pct(r_list, 95)
 
     # Header panel
+    ver = next((m.get("version") for m in metrics.values() if m.get("ok") and m.get("version")), "PXC")
     header_txt = Text()
-    header_txt.append(" PXC + HAProxy Read-After-Write Live Lab ", style="bold white on blue")
+    header_txt.append(f" PXC {ver} + HAProxy Read-After-Write Lab ", style="bold white on blue")
     header_txt.append("  ")
     header_txt.append(f"Writer: {WRITER_HOST}:{WRITER_PORT}", style="bold magenta")
     header_txt.append("  ->  ")
@@ -545,7 +555,7 @@ def build_ui(state: LabState) -> Layout:
     knobs.add_row("[3]", mark(mode == "7", "wsrep_sync_wait = 7 (All)"), SYNC_MODES["7"]["desc"])
     knobs.add_row("[L]", f"Bg Write Load: [bold]{noise_cnt}[/bold] writers", "Cycles 0/4/8/12 concurrent writers on pxc-node1 to fill replica recv_queue & expose lag")
     knobs.add_row("[C]", f"Reader Conn: [bold]{'POOLED' if pooled else 'FRESH'}[/bold]", "POOLED mimics HikariCP warm conn (sub-ms read); FRESH opens new TCP conn per read")
-    knobs.add_row("[T]", f"Applier Threads: [bold]{applier_cnt}[/bold]", "Live SET GLOBAL wsrep_slave_threads (1/2/4/8) on replicas to drain recv_queue faster")
+    knobs.add_row("[T]", f"Applier Threads: [bold]{applier_cnt}[/bold]", "Live SET GLOBAL wsrep_applier_threads (1/2/4/8) on replicas to drain recv_queue faster")
     knobs.add_row("[S]", f"Speed: [bold]{speed_name}[/bold] ({int(speed_sec * 1000)}ms)", "Pacing 500/150/0ms  |  [P] Pause/Resume  |  [R] Reset Stats  |  [Q] Quit")
 
     layout = Layout()
